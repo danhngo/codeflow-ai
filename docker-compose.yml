@@ -1,0 +1,115 @@
+version: '3.8'
+
+services:
+  # Frontend
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:3001
+      - NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=${STRIPE_PUBLISHABLE_KEY}
+    depends_on:
+      - checkout-service
+      - inventory-service
+      - payment-service
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+
+  # Checkout Service (Python FastAPI)
+  checkout-service:
+    build:
+      context: ./services/checkout
+      dockerfile: Dockerfile
+    ports:
+      - "8001:8000"
+    environment:
+      - DATABASE_URL=mongodb://mongodb:27017/preorder_checkout
+      - REDIS_URL=redis://redis:6379
+      - INVENTORY_SERVICE_URL=http://inventory-service:8080
+      - PAYMENT_SERVICE_URL=http://payment-service:3002
+    depends_on:
+      - mongodb
+      - redis
+    volumes:
+      - ./services/checkout:/app
+
+  # Inventory Service (Java Spring Boot)
+  inventory-service:
+    build:
+      context: ./services/inventory
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      - SPRING_DATA_MONGODB_URI=mongodb://mongodb:27017/preorder_inventory
+      - SPRING_REDIS_HOST=redis
+      - SPRING_REDIS_PORT=6379
+    depends_on:
+      - mongodb
+      - redis
+    volumes:
+      - ./services/inventory:/app
+
+  # Payment Service (Node.js)
+  payment-service:
+    build:
+      context: ./services/payment
+      dockerfile: Dockerfile
+    ports:
+      - "3002:3002"
+    environment:
+      - DATABASE_URL=mongodb://mongodb:27017/preorder_payment
+      - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY}
+      - STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET}
+      - EMAIL_SERVICE_URL=http://email-service:3003
+      - CHECKOUT_SERVICE_URL=http://checkout-service:8000
+    depends_on:
+      - mongodb
+      - email-service
+    volumes:
+      - ./services/payment:/app
+      - /app/node_modules
+
+  # Email Service (Node.js)
+  email-service:
+    build:
+      context: ./services/email
+      dockerfile: Dockerfile
+    ports:
+      - "3003:3003"
+    environment:
+      - SMTP_HOST=smtp.gmail.com
+      - SMTP_PORT=587
+      - SMTP_USER=${GMAIL_USER}
+      - SMTP_PASS=${GMAIL_APP_PASSWORD}
+    volumes:
+      - ./services/email:/app
+      - /app/node_modules
+
+  # MongoDB
+  mongodb:
+    image: mongo:7
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    environment:
+      - MONGO_INITDB_ROOT_USERNAME=admin
+      - MONGO_INITDB_ROOT_PASSWORD=password
+
+  # Redis
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+
+volumes:
+  mongodb_data:
+  redis_data:
